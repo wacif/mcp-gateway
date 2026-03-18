@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MCP Gateway Chat</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: #121a30;
+      --panel-2: #0f172a;
+      --text: #eef3ff;
+      --muted: #93a4c9;
+      --border: rgba(255,255,255,.12);
+      --accent: #4f7cff;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--text);
+      background: radial-gradient(circle at 15% 0%, #142552 0%, var(--bg) 45%);
+      font: 14px/1.5 Inter, Segoe UI, Roboto, Arial, sans-serif;
+      padding: 20px;
+    }
+    .app {
+      max-width: 1200px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 330px 1fr;
+      gap: 14px;
+      min-height: calc(100vh - 40px);
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+    }
+    h1 { margin: 0 0 6px; font-size: 20px; }
+    .sub { color: var(--muted); margin-bottom: 12px; }
+    .col { display: flex; flex-direction: column; gap: 8px; }
+    label { color: var(--muted); font-size: 12px; }
+    input, textarea {
+      width: 100%;
+      color: var(--text);
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 10px;
+      outline: none;
+    }
+    button {
+      border: 1px solid var(--border);
+      color: var(--text);
+      background: #1a2748;
+      border-radius: 10px;
+      padding: 8px 10px;
+      cursor: pointer;
+    }
+    button.primary { background: var(--accent); border-color: transparent; }
+    button:disabled { opacity: .55; cursor: not-allowed; }
+    .status {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 10px;
+      color: var(--muted);
+      background: var(--panel-2);
+      margin-top: 8px;
+    }
+    .ok { color: var(--ok); }
+    .warn { color: var(--warn); }
+    .err { color: var(--err); }
+    .meta { font-size: 12px; color: var(--muted); }
+    .chat-wrap { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+    .messages {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--panel-2);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .msg {
+      max-width: 80%;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .msg.user {
+      margin-left: auto;
+      background: #1b2f6a;
+      border-color: rgba(79,124,255,.35);
+    }
+    .msg.assistant {
+      margin-right: auto;
+      background: #16213f;
+    }
+    .msg.error {
+      border-color: rgba(239,68,68,.45);
+      color: #fecaca;
+      background: rgba(127,29,29,.25);
+    }
+    .composer { display: flex; gap: 8px; margin-top: 10px; }
+    .composer textarea { min-height: 56px; resize: vertical; }
+    .hint { color: var(--muted); font-size: 12px; margin-top: 8px; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      background: rgba(255,255,255,.08);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 1px 5px;
+    }
+    @media (max-width: 980px) {
+      .app { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="card">
+      <h1>MCP Gateway Chat</h1>
+      <div class="sub">OAuth + MCP session setup, then chat-driven tool calls.</div>
+
+      <div class="col">
+        <label for="gatewayUrl">Gateway URL</label>
+        <input id="gatewayUrl" value="http://localhost:3000" />
+      </div>
+
+      <div style="display:flex;gap:8px;margin-top:10px">
+        <button class="primary" id="connectBtn" onclick="connectGateway()">Connect</button>
+        <button onclick="listTools()" id="listBtn" disabled>List Tools</button>
+      </div>
+
+      <div id="status" class="status">Disconnected</div>
+
+      <div class="meta" style="margin-top:10px">Client ID: <span id="clientId">—</span></div>
+      <div class="meta">Session ID: <span id="sessionId">—</span></div>
+      <div class="meta">Tools: <span id="toolsInfo">—</span></div>
+
+      <div class="col" style="margin-top:10px">
+        <label>Allowed Tools for Responses API</label>
+        <div id="toolToggles" class="meta">Connect and load tools first.</div>
+      </div>
+
+      <div class="hint" style="margin-top:12px">
+        Try messages like:
+        <br/>• <code>list tools</code>
+        <br/>• <code>weather in lahore</code>
+        <br/>• <code>search users alice</code>
+        <br/>• <code>analytics page_views</code>
+        <br/>• <code>generate report sales</code>
+      </div>
+    </aside>
+
+    <main class="card chat-wrap">
+      <div id="messages" class="messages">
+        <div class="msg assistant">Connect first, then chat. I will call Responses API through the gateway with only your selected allowed tools.</div>
+      </div>
+
+      <div class="composer">
+        <textarea id="chatInput" placeholder="Type your message..."></textarea>
+        <button class="primary" id="sendBtn" onclick="sendMessage()" disabled>Send</button>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const state = {
+      connected: false,
+      gatewayUrl: '',
+      clientId: '',
+      clientSecret: '',
+      token: '',
+      sessionId: '',
+      tools: []
+    };
+
+    function addMessage(role, text, isError = false) {
+      const box = document.getElementById('messages');
+      const el = document.createElement('div');
+      el.className = `msg ${role}${isError ? ' error' : ''}`;
+      el.textContent = text;
+      box.appendChild(el);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function setStatus(text, type = '') {
+      const el = document.getElementById('status');
+      el.className = `status ${type}`;
+      el.textContent = text;
+    }
+
+    function parseMcpEnvelope(text) {
+      if (!text) return {};
+      try { return JSON.parse(text); } catch (_) {}
+
+      const lines = text.split(/\r?\n/)
+        .filter(line => line.startsWith('data:'))
+        .map(line => line.slice(5).trim())
+        .filter(Boolean);
+
+      for (const line of lines) {
+        try { return JSON.parse(line); } catch (_) {}
+      }
+      return { raw: text };
+    }
+
+    function captureSessionId(envelope, responseHeaders) {
+      const headerSession = responseHeaders?.get('Mcp-Session-Id') || responseHeaders?.get('mcp-session-id');
+      const bodySession = envelope?.result?.sessionId || envelope?.sessionId;
+      const nextSession = (headerSession || bodySession || '').toString().trim();
+      if (nextSession) state.sessionId = nextSession;
+    }
+
+    async function rpcCall(method, params = {}, id = 1) {
+      const headers = {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json, text/event-stream',
+        'Authorization': `Bearer ${state.token}`
+      };
+      if (state.sessionId) headers['Mcp-Session-Id'] = state.sessionId;
+
+      const payload = { jsonrpc: '2.0', id, method, params };
+
+      const res = await fetch(`${state.gatewayUrl}/mcp`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload)
+      });
+
+      const raw = await res.text();
+      const envelope = parseMcpEnvelope(raw);
+      captureSessionId(envelope, res.headers);
+
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}: ${JSON.stringify(envelope)}`);
+      }
+      if (envelope.error) {
+        throw new Error(envelope.error.message || JSON.stringify(envelope.error));
+      }
+      return envelope.result ?? envelope;
+    }
+
+    async function ensureSession() {
+      if (state.sessionId) return;
+      await rpcCall('initialize', {
+        protocolVersion: '2025-11-05',
+        capabilities: {},
+        clientInfo: { name: 'mcp-chat-ui', version: '1.0.0' }
+      }, 1);
+
+      await fetch(`${state.gatewayUrl}/mcp`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json, text/event-stream',
+          'Authorization': `Bearer ${state.token}`,
+          ...(state.sessionId ? { 'Mcp-Session-Id': state.sessionId } : {})
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized', params: {} })
+      });
+
+      if (!state.sessionId) {
+        throw new Error('MCP session was not established. Check gateway CORS/header exposure.');
+      }
+      document.getElementById('sessionId').textContent = state.sessionId;
+    }
+
+    async function connectGateway() {
+      const btn = document.getElementById('connectBtn');
+      btn.disabled = true;
+
+      try {
+        state.gatewayUrl = document.getElementById('gatewayUrl').value.trim().replace(/\/$/, '');
+        if (!state.gatewayUrl) throw new Error('Gateway URL is required');
+
+        setStatus('Discovering metadata...');
+        const prmRes = await fetch(`${state.gatewayUrl}/.well-known/oauth-protected-resource`);
+        if (!prmRes.ok) throw new Error('Failed to fetch protected resource metadata');
+
+        setStatus('Registering client...');
+        const regRes = await fetch(`${state.gatewayUrl}/oauth/register`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            client_name: 'mcp-chat-ui',
+            grant_types: ['client_credentials'],
+            scope: 'mcp:tools'
+          })
+        });
+        const reg = await regRes.json();
+        if (!regRes.ok) throw new Error(reg.detail?.error_description || JSON.stringify(reg));
+
+        state.clientId = reg.client_id;
+        state.clientSecret = reg.client_secret;
+
+        setStatus('Issuing token...');
+        const form = new URLSearchParams({
+          grant_type: 'client_credentials',
+          client_id: state.clientId,
+          client_secret: state.clientSecret,
+          scope: 'mcp:tools'
+        });
+
+        const tokenRes = await fetch(`${state.gatewayUrl}/oauth/token`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: form
+        });
+        const tokenData = await tokenRes.json();
+        if (!tokenRes.ok) throw new Error(tokenData.detail?.error_description || JSON.stringify(tokenData));
+        state.token = tokenData.access_token;
+
+        setStatus('Initializing MCP session...');
+        await ensureSession();
+
+        state.connected = true;
+        document.getElementById('sendBtn').disabled = false;
+        document.getElementById('listBtn').disabled = false;
+        document.getElementById('clientId').textContent = state.clientId;
+        document.getElementById('sessionId').textContent = state.sessionId || '—';
+
+        setStatus('Connected', 'ok');
+        addMessage('assistant', 'Connected to MCP gateway. You can start chatting now.');
+
+        await listTools();
+      } catch (err) {
+        setStatus(`Connect failed: ${err.message}`, 'err');
+        addMessage('assistant', `Connect failed: ${err.message}`, true);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function listTools() {
+      if (!state.connected) return;
+      try {
+        await ensureSession();
+        const result = await rpcCall('tools/list', {}, 2);
+        state.tools = Array.isArray(result.tools) ? result.tools : [];
+        const names = state.tools.map(t => t.name);
+        document.getElementById('toolsInfo').textContent = names.length ? names.join(', ') : 'none';
+        renderToolToggles();
+        addMessage('assistant', names.length ? `Available tools: ${names.join(', ')}` : 'No tools available.');
+      } catch (err) {
+        addMessage('assistant', `tools/list failed: ${err.message}`, true);
+      }
+    }
+
+    function renderToolToggles() {
+      const host = document.getElementById('toolToggles');
+      if (!state.tools.length) {
+        host.textContent = 'No tools available.';
+        return;
+      }
+      host.innerHTML = state.tools.map((tool) => {
+        const name = tool.name;
+        return `<label style="display:flex;align-items:center;gap:8px;margin:4px 0;color:var(--text);font-size:13px">
+          <input type="checkbox" data-tool-name="${name}" checked style="width:auto" />
+          <span>${name}</span>
+        </label>`;
+      }).join('');
+    }
+
+    function selectedAllowedTools() {
+      return Array.from(document.querySelectorAll('#toolToggles input[type="checkbox"][data-tool-name]'))
+        .filter(el => el.checked)
+        .map(el => el.getAttribute('data-tool-name'))
+        .filter(Boolean);
+    }
+
+    async function sendMessage() {
+      const input = document.getElementById('chatInput');
+      const text = input.value.trim();
+      if (!text || !state.connected) return;
+
+      input.value = '';
+      addMessage('user', text);
+
+      try {
+        if (text.toLowerCase().includes('list tools')) {
+          await listTools();
+          return;
+        }
+
+        const allowed = selectedAllowedTools();
+        const res = await fetch(`${state.gatewayUrl}/llm/responses`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${state.token}`
+          },
+          body: JSON.stringify({
+            model: 'gpt-5',
+            input: [{ role: 'user', content: text }],
+            allowed_tools: allowed,
+            use_mcp: true,
+            instructions: 'Use MCP tools when needed, but only from allowed_tools.'
+          })
+        });
+
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          const detail = payload?.detail || {};
+          const upstreamStatus = detail?.upstream_status ? ` (upstream ${detail.upstream_status})` : '';
+          const upstreamMsg = detail?.upstream_body?.error?.message || detail?.upstream_body?.message || '';
+          const msg = detail?.error_description || detail?.error || payload?.error?.message || `HTTP ${res.status}`;
+          throw new Error(`${msg}${upstreamStatus}${upstreamMsg ? `\n${upstreamMsg}` : ''}`);
+        }
+
+        const outputText = payload.output_text ||
+          (Array.isArray(payload.output)
+            ? payload.output
+                .filter(item => item.type === 'message')
+                .flatMap(item => Array.isArray(item.content) ? item.content : [])
+                .map(part => part.text || part.value || '')
+                .join('')
+            : '');
+
+        if (outputText) {
+          addMessage('assistant', outputText);
+        } else {
+          addMessage('assistant', JSON.stringify(payload, null, 2));
+        }
+      } catch (err) {
+        addMessage('assistant', `Responses call failed: ${err.message}`, true);
+      }
+    }
+
+    document.getElementById('chatInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        sendMessage();
+      }
+    });
+  </script>
+</body>
+</html>
